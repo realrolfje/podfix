@@ -210,6 +210,12 @@ upstream_feed_url = "https://podcast.npo.nl/feed/het-escortbedrog.xml"
 podcast_mode = "story"
 max_episodes = "unlimited"
 
+[[podcasts]]
+slug = "sander-en-de-kloof"
+upstream_feed_url = "https://podcast.npo.nl/feed/sander-en-de-kloof-de-podcast.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
 [http]
 timeout_seconds = 30
 retries = 2
