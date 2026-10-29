@@ -128,7 +128,7 @@ podcast_mode = "story"
 max_episodes = "unlimited"
 
 [[podcasts]]
-slug = "olaf-zit-vast"
+slug = "argos-series"
 upstream_feed_url = "https://podcast.npo.nl/feed/argos-vriend-van-volkert.xml"
 podcast_mode = "story"
 max_episodes = "unlimited"
