@@ -216,6 +216,11 @@ upstream_feed_url = "https://podcast.npo.nl/feed/sander-en-de-kloof-de-podcast.x
 podcast_mode = "story"
 max_episodes = "unlimited"
 
+[[podcasts]]
+slug = "zelfspodcast"
+upstream_feed_url = "https://omny.fm/shows/zelfspodcast/playlists/podcast.rss"
+podcast_mode = "news"
+
 [http]
 timeout_seconds = 30
 retries = 2
