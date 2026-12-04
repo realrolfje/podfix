@@ -221,6 +221,24 @@ slug = "zelfspodcast"
 upstream_feed_url = "https://omny.fm/shows/zelfspodcast/playlists/podcast.rss"
 podcast_mode = "news"
 
+[[podcasts]]
+slug = "bob"
+upstream_feed_url = "https://podcast.npo.nl/feed/bob.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
+[[podcasts]]
+slug = "bloody-sunday-in-roermond"
+upstream_feed_url = "https://podcast.npo.nl/feed/bloody-sunday-in-roermond.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
+[[podcasts]]
+slug = "de-man-en-de-maan"
+upstream_feed_url = "https://podcast.npo.nl/feed/de-man-en-de-maan.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
 [http]
 timeout_seconds = 30
 retries = 2
