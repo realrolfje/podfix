@@ -13,7 +13,6 @@ podcast_mode = "auto"
 slug = "dai-carter"
 upstream_feed_url = "https://omny.fm/shows/dai-carter-missie-mentale-kracht/playlists/podcast.rss"
 podcast_mode = "story"
-max_episodes = "unlimited"
 
 [[podcasts]]
 slug = "alledaagse-vragen"
@@ -180,7 +179,6 @@ max_episodes = "unlimited"
 slug = "de-zaak-xl"
 upstream_feed_url = "https://omny.fm/shows/weiteveen/playlists/dezaakxl.rss"
 podcast_mode = "story"
-max_episodes = "unlimited"
 
 [[podcasts]]
 slug = "argos-actueel"
@@ -202,7 +200,6 @@ podcast_mode = "news"
 slug = "we-love-nederlands"
 upstream_feed_url = "https://www.omnycontent.com/d/playlist/9a879009-9913-4c6a-9792-b2b70034bb74/23cb8585-00db-4955-8e1a-b40400ac9160/7b5af66e-ef15-4c28-ba6c-b40400ac9562/podcast.rss"
 podcast_mode = "story"
-max_episodes = "unlimited"
 
 [[podcasts]]
 slug = "pointer-podcasts"
