@@ -115,7 +115,14 @@ def write_library_index(app_config: AppConfig, podcasts: list[dict[str, Any]]) -
       </div>
     </section>
     <section>
-      <h2>Available Podcasts</h2>
+      <div class="library-heading">
+        <h2>Available Podcasts</h2>
+        <select id="podcast-sort" aria-label="Sort podcasts" hidden>
+          <option value="title">Title (A–Z)</option>
+          <option value="latestEpisode">Newest episode</option>
+          <option value="latestDownload">Newest download</option>
+        </select>
+      </div>
       <p id="podcast-search-empty" class="empty search-empty" aria-live="polite"></p>
       <div class="podcasts" id="podcast-list">
         {cards}
@@ -187,6 +194,8 @@ def _podcast_card(card: dict[str, Any]) -> str:
     index_url = escape(f"{slug}/index.html" if slug else "index.html")
     image_url = card.get("image_url")
     episodes = int(card.get("episode_count", 0))
+    latest_episode = escape(str(card.get("latest_episode") if card.get("latest_episode") is not None else ""))
+    latest_download = escape(str(card.get("latest_download") if card.get("latest_download") is not None else ""))
     mode_badge = _mode_badge(_resolved_mode_label(card), "mode-badge-card")
     search_text = escape(" ".join(part for part in (raw_title, raw_description, raw_slug) if part).casefold())
     image_markup = ""
@@ -196,8 +205,10 @@ def _podcast_card(card: dict[str, Any]) -> str:
             f'<img class="podcast-cover" src="{escape(f"{slug}/images/{Path(str(image_url)).name}" if slug else str(image_url))}" alt="{title} cover art">'
             "</a>"
         )
+    card_class = "podcast-card" if image_url else "podcast-card podcast-card-no-cover"
     return (
-        f"<article class=\"podcast-card\" data-search-text=\"{search_text}\">"
+        f'<article class="{card_class}" data-search-text="{search_text}" '
+        f'data-latest-episode="{latest_episode}" data-latest-download="{latest_download}">'
         f"{mode_badge}"
         f"{image_markup}"
         "<div class=\"podcast-copy\">"
@@ -384,6 +395,26 @@ def _shared_css() -> str:
       margin: 0 0 16px;
       font-size: 1.3rem;
       letter-spacing: -0.03em;
+    }
+    .library-heading {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      margin-bottom: 16px;
+    }
+    .library-heading h2 {
+      margin: 0;
+    }
+    #podcast-sort {
+      margin-inline-start: auto;
+      font: inherit;
+      font-size: 0.875rem;
+      color: inherit;
+      border: 1px solid currentColor;
+      border-radius: 8px;
+      padding: 5px 8px;
+      background: transparent;
     }
     .eyebrow {
       margin: 0 0 10px;
@@ -596,6 +627,9 @@ def _shared_css() -> str:
       border-top: 0;
       padding-top: 0;
     }
+    .podcast-card-no-cover {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .podcast-copy {
       padding: 0.5em;
       min-width: 0;
@@ -757,5 +791,23 @@ def _copy_script() -> str:
 
       wireSearch('podcast-search', 'podcast-search-status', 'podcast-search-empty', '.podcast-card', 'podcast', 'podcasts');
       wireSearch('episode-search', 'episode-search-status', 'episode-search-empty', '.episode', 'episode', 'episodes');
+
+      const sortControl = document.getElementById('podcast-sort');
+      if (sortControl) {
+        const list = document.getElementById('podcast-list');
+        const cards = Array.from(list.querySelectorAll('.podcast-card'));
+        const timestamp = (card, key) => card.dataset[key] ? Number(card.dataset[key]) : -Infinity;
+        const sortPodcasts = () => {
+          const key = sortControl.value;
+          const ordered = cards.slice();
+          if (key !== 'title') {
+            ordered.sort((first, second) => timestamp(second, key) - timestamp(first, key));
+          }
+          ordered.forEach(card => list.appendChild(card));
+        };
+        sortControl.addEventListener('change', sortPodcasts);
+        sortPodcasts();
+        sortControl.hidden = cards.length < 2;
+      }
     }());
     """

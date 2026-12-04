@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -202,6 +203,9 @@ def _sync_podcast(
             return summary
 
     metadata = _process_metadata_artwork(session, config, dict(snapshot.metadata))
+    latest_feed_episode = _latest_published_at(episode.published for episode in snapshot.episodes)
+    if latest_feed_episode is not None:
+        metadata["latest_feed_episode"] = latest_feed_episode.timestamp()
 
     episode_state = dict(state.get("episodes", {}))
     previous_mode = _resolved_mode(state.get("feed", {}).get("metadata", {}))
@@ -257,6 +261,7 @@ def _sync_podcast(
             LOGGER.info("processing %s: %s", config.slug, episode.title)
             image_url = _process_episode_artwork(session, config, episode.image_url)
             source_path = download_media(session, config, episode)
+            downloaded_at = source_path.stat().st_mtime
             public_path = transcode_media_with_options(
                 config,
                 source_path,
@@ -269,6 +274,7 @@ def _sync_podcast(
                 "image_url": image_url,
                 "signature": signature,
                 "source_signature": _source_signature(episode),
+                "downloaded_at": downloaded_at,
                 "processed_file": public_name,
                 "public_media_file": config.public_media_relative_path(public_name),
                 "enclosure_url": _local_episode_url(
@@ -496,6 +502,22 @@ def _podcast_summary(
     metadata: dict[str, Any],
     episode_records: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    latest_published = _latest_published_at(record.get("published") for record in episode_records)
+    latest_episode = metadata.get("latest_feed_episode")
+    if latest_episode is None and latest_published is not None:
+        latest_episode = latest_published.timestamp()
+
+    download_times = []
+    for record in episode_records:
+        downloaded_at = record.get("downloaded_at")
+        if downloaded_at is None:
+            # Older state has no download timestamp. Use the published file as an estimate.
+            try:
+                downloaded_at = (config.public_episodes_dir / record["processed_file"]).stat().st_mtime
+            except (KeyError, OSError):
+                continue
+        download_times.append(downloaded_at)
+
     return {
         "slug": config.slug,
         "title": metadata.get("title", config.slug),
@@ -505,18 +527,20 @@ def _podcast_summary(
         "feed_url": config.feed_url,
         "index_url": config.index_url,
         "episode_count": len(episode_records),
-        "latest_published": _latest_published_at(episode_records),
+        "latest_published": latest_published,
+        "latest_episode": latest_episode,
+        "latest_download": max(download_times, default=None),
         "stale_threshold_days": config.stale_threshold_days,
         "processed_episodes": 0,
     }
 
 
 def _latest_published_at(
-    episode_records: list[dict[str, Any]],
+    publication_dates: Iterable[object],
 ) -> datetime | None:
     latest: datetime | None = None
-    for record in episode_records:
-        published = str(record.get("published") or "")
+    for value in publication_dates:
+        published = str(value or "")
         if not published:
             continue
         try:
