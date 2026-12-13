@@ -56,6 +56,7 @@ def write_podcast_index(
             <span class="rss-icon" aria-hidden="true">{_rss_icon()}</span>
             <span>Copy RSS Link</span>
           </button>
+          <a class="link apple-podcasts" data-feed-url="{escape(feed_url)}" hidden>Add to Apple Podcasts</a>
         </div>
         <p class="hint apple-hint">Apple Podcasts: copy the RSS link, then use "Follow a Show by URL" on iPhone or iPad, or "Add a Show by URL..." on Mac.</p>
         <div class="search-panel search-panel-hero">
@@ -461,6 +462,9 @@ def _shared_css() -> str:
       appearance: none;
       -webkit-appearance: none;
     }
+    .apple-podcasts[hidden] {
+      display: none;
+    }
     .hint, .meta {
       margin: 0;
       color: var(--muted);
@@ -707,6 +711,15 @@ def _rss_icon() -> str:
 def _copy_script() -> str:
     return """
     (function () {
+      var applePodcasts = document.querySelector('.apple-podcasts');
+      if (applePodcasts && /iPhone/.test(navigator.userAgent)) {
+        var feed = new URL(applePodcasts.getAttribute('data-feed-url'), window.location.href);
+        if (feed.protocol === 'https:' || feed.protocol === 'http:') {
+          applePodcasts.href = 'podcast://' + feed.host + feed.pathname + feed.search;
+          applePodcasts.hidden = false;
+        }
+      }
+
       var buttons = document.querySelectorAll('.copy-feed');
       Array.prototype.forEach.call(buttons, function (button) {
         button.addEventListener('click', function () {
