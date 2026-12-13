@@ -87,6 +87,56 @@ If you still have an older globally installed `podcast-proxy` command and want t
 /Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11 -m pip uninstall podcast-proxy
 ```
 
+### Default podcasts
+
+Both example configurations include these podcasts through the shared configuration.
+
+- 30 MINUTEN RAUW door Ruud de Wild
+- Aaf en Lies lossen het wel weer op
+- Achterwerk
+- Alledaagse Vragen
+- Argos Actueel
+- Argos Series
+- Bloody Sunday in Roermond
+- BNR Nieuws Vandaag
+- Bob
+- Cocaïnekoorts: De zaak Bressers
+- Dai Carter: Missie Mentale Kracht
+- De Blankenberge Tapes
+- De Brand in het Landhuis
+- De Diamantroof
+- De erfenis van Engel
+- De gestolen schilderijen van Jopie Huisman
+- De kunst van het verdwijnen
+- De Man en de Maan
+- De Nederlandse bewaaksters van Auschwitz
+- De rolstoelrovers
+- De Rolverdeling
+- De Universiteit van Nederland Podcast
+- De verloren zaak van José (exclusief)
+- De waanzinnige belofte
+- De Ware Jacob
+- De Zaak XL
+- Echt Gebeurd
+- Feit of Fictie
+- Het geluk van Limburg | De losse eindjes van Frans Pollux
+- High Class Escortgeheimen
+- In de ban van Rian
+- Kamp van Koningsbrugge Suriname
+- Losse eindjes
+- Onkruid in het paradijs
+- Oom Matje
+- Over Mijn Lijk – de podcast
+- Pointer Podcasts
+- Radio Bergeijk
+- Sander en de kloof - De podcast
+- Sicco, de verdwenen marechaussee
+- SSR Meestervertellers
+- Wat moeten we met onze Kees?
+- We Love Nederlands
+- Zelfspodcast
+- Zembla Podcast
+
 ## Configuration
 
 See [CONFIGURATION.md](./CONFIGURATION.md) for the full configuration reference.
