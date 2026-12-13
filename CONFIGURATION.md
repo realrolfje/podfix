@@ -2,7 +2,7 @@
 
 Podfix reads TOML configuration files. You can keep everything in one file or split shared and machine-specific settings across multiple files with `include`.
 
-## Minimal Example
+## Standalone Example
 
 ```toml
 base_url = "https://podfix.example.com"
@@ -51,7 +51,7 @@ binary = "ffmpeg"
 Machine-specific config:
 
 ```toml
-# config.local.toml or config.server.toml
+# config.server.toml
 include = "config.shared.toml"
 
 base_url = "https://podfix.example.com"
@@ -66,8 +66,9 @@ basic_auth_password = "change-me"
 ## Merge Rules
 
 - Included files are loaded first.
-- The current file overrides scalar values and tables from included files.
-- `[[podcasts]]` entries from included files are preserved and appended to any local `[[podcasts]]` entries.
+- Later included files override earlier ones. The current file takes precedence over its includes.
+- Tables merge key by key. For example, a local `[ffmpeg]` setting inherits the other keys from the shared table.
+- `[[podcasts]]` entries are combined in order, with included entries first. Use a unique slug for each show.
 - `include` can be a single string or a list of strings.
 - Include paths are resolved relative to the file that declares them.
 
@@ -75,11 +76,11 @@ basic_auth_password = "change-me"
 
 ### `base_url`
 
-Public base URL where generated podcast pages, feeds, artwork, and episode files will be served.
+URL where listening devices can reach the generated library. For example, with `base_url = "https://podfix.example.com"`, a show’s feed is served at `https://podfix.example.com/<slug>/feed.xml`. For local use, match the port you pass to `serve`. After changing the URL, run `refresh` to rewrite the generated URLs.
 
 ### `output_dir`
 
-Root directory used for generated data. Podfix writes to `output_dir/data/`, with generated feeds, pages, artwork, and published media under `output_dir/data/published/`.
+Root directory used for generated data. Podfix writes feeds, pages, local artwork, and processed MP3s under `output_dir/data/published/`. Relative paths are resolved from the process’s working directory. When launched through `podfix.sh`, that directory is the repository root.
 
 ### `include`
 
@@ -87,7 +88,7 @@ Optional string or list of strings naming TOML files to merge before the current
 
 ### `keep_original_downloads`
 
-If `true`, keep the original upstream media files under `downloads/<slug>/`. If `false`, only the processed MP3 files are retained publicly.
+If `true`, keep the original upstream media files under `output_dir/data/downloads/<slug>/`. The default is `false`.
 
 ### `cache_artwork`
 
@@ -99,12 +100,12 @@ If `true`, cache artwork locally and stamp it with the blue `COMPRESSED` badge. 
 
 ### `max_episodes`
 
-Default number of episodes to retain in each generated feed and show page.
+Default size of the episode window for each show. In `news` mode it covers the newest episodes. In `story` mode it covers the beginning of the series. The window limits both new episodes selected by `sync` and episodes listed in the feed and show page.
 
 Accepted values:
 
 - Integer: keep a limited window.
-- `"unlimited"` or `"all"`: keep all synced episodes.
+- `"unlimited"` or `"all"`: use the full upstream feed for episode selection and retain all synced episodes.
 - Omitted: equivalent to `"unlimited"`.
 
 ### `podcast_mode`
@@ -119,7 +120,7 @@ Accepted values:
 
 ### `media_path_token`
 
-Secret path segment used for public episode MP3 URLs. This affects both `podfix serve` and static hosting such as nginx.
+Path segment in episode MP3 URLs, which use `<base_url>/<media_path_token>/<slug>/episodes/`. Replace the default `media-change-me` with your own value. For nginx, use the same value in the MP3 location rule.
 
 ### `stale_threshold_days`
 
@@ -127,17 +128,16 @@ Number of days without a new episode before a feed is flagged as stale (`S`) in 
 
 ### `[http]`
 
-HTTP client settings for feed, media, and artwork downloads.
+This table configures outbound downloads and the login for the built-in server.
 
 Supported keys:
 
 - `user_agent`
-- `timeout_seconds`
-- `retries`
-- `basic_auth_username`
-- `basic_auth_password`
+- `timeout_seconds`, default `30`
+- `retries`, default `2`
+- `basic_auth_username` and `basic_auth_password`, used by `podfix serve` and defaulting to `podfix` and `change-me`
 
-`podfix serve` keeps feeds and pages behind HTTP Basic Auth. Episode MP3 URLs are emitted under a tokenized path from the top-level `media_path_token` setting and are served without auth so podcast apps can stream them directly. If you omit these keys, Podfix uses the defaults `podfix` / `change-me` and `media-change-me`, so change them in your real config.
+`podfix serve` requires the configured login for feeds and pages. It serves MP3s at their tokenized URLs without a login so podcast apps can stream them. If you serve the files through nginx, configure the login in nginx.
 
 ### `[ffmpeg]`
 
@@ -234,14 +234,14 @@ ffmpeg = { compressor_threshold_db = -24, compressor_ratio = "6", loudness_targe
 
 ### `news`
 
-- On each `sync`, process only the single newest upstream episode.
+- A regular `sync` processes at most one new or changed episode, starting with the newest eligible episode.
 - Generated feeds and show pages are ordered newest to oldest.
 - With `max_episodes`, Podfix keeps the newest `N` synced episodes and prunes anything older.
 
 ### `story`
 
-- On each `sync`, process only the single oldest not-yet-synced episode.
-- Generated feeds and show pages are ordered oldest to newest.
+- A regular `sync` processes at most one new or changed episode, starting at the beginning of the series.
+- Generated feeds and show pages use serial order, with season metadata and publication dates used to order episodes.
 - With `max_episodes`, Podfix works only within the oldest `N` upstream episodes. Newer episodes are ignored until you raise the limit or use `"unlimited"`.
 
 ### `auto`
@@ -249,6 +249,8 @@ ffmpeg = { compressor_threshold_db = -24, compressor_ratio = "6", loudness_targe
 - Uses RSS metadata when available.
 - Currently `itunes:type = serial` maps to `story`.
 - All other feeds fall back to `news`.
+
+Use `sync --all-episodes` to process every new or changed episode within the show’s configured window. To backfill a series, use `story` mode with `max_episodes = "unlimited"`. Podfix can download episodes while they are still listed in the upstream feed.
 
 ## Audio Tuning Notes
 
@@ -276,6 +278,6 @@ The `loudness_target_lufs`, `true_peak_db`, and `loudness_range_target` settings
 ## Recommended Layout
 
 - Commit `config.shared.toml` plus example machine-specific config files.
-- Keep real `config.local.toml` and `config.server.toml` untracked.
+- Keep the machine-specific `config.server.toml` untracked. Pass its path with `--config` when running the CLI.
 - Put portable podcast definitions in the shared file.
 - Override only `base_url` and `output_dir` per machine where possible.

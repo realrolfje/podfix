@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Show pages offer **Add to Apple Podcasts** on iPhone and Mac. On Mac the button copies the feed URL so it can be pasted into the Podcasts dialog.
 - `sync --all-episodes` can process every missing episode in the selected feed window.
 - Shared configuration now includes Echt Gebeurd, Cocainekoorts, De Zaak XL, and Argos feeds.
 - RSS feeds, HTML pages, and state now preserve and backfill Apple episode metadata including season, episode, episode type, and duration.
