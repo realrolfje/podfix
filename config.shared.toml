@@ -236,6 +236,36 @@ upstream_feed_url = "https://podcast.npo.nl/feed/de-man-en-de-maan.xml"
 podcast_mode = "story"
 max_episodes = "unlimited"
 
+[[podcasts]]
+slug = "de-kunst-van-het-verdwijnen"
+upstream_feed_url = "https://podcasts.vrt.be/v1/program-8892d2fb-b69d-426a-b9fc-33bc756b61b0"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
+[[podcasts]]
+slug = "de-blankenberge-tapes"
+upstream_feed_url = "https://podcast.npo.nl/feed/de-blankenberge-tapes.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
+[[podcasts]]
+slug = "wat-moeten-we-met-onze-kees"
+upstream_feed_url = "https://rss.springcast.app/n2xub3"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
+[[podcasts]]
+slug = "sicco-de-verdwenen-marechaussee"
+upstream_feed_url = "https://podcast.npo.nl/feed/sicco-de-verdwenen-marechaussee.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
+[[podcasts]]
+slug = "de-rolstoelrovers"
+upstream_feed_url = "https://podcast.npo.nl/feed/de-rolstoelrovers.xml"
+podcast_mode = "story"
+max_episodes = "unlimited"
+
 [http]
 timeout_seconds = 30
 retries = 2
