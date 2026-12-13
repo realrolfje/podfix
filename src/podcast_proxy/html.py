@@ -102,10 +102,9 @@ def write_library_index(app_config: AppConfig, podcasts: list[dict[str, Any]]) -
       <div>
         <h1>Your Podfix Library</h1>
         <p class="lede">Below are your podcasts, post-processed so that speech is
-        clear and of equal level between speakers as much as possible. Click on the show image 
-        for details per show, or use the "Copy RSS Link" to add the link to your favourite podcast
-        app. Please remember to support the autors of the podcasts below by subscribing to their
-        affeliate programs (Podimo, Patreon, Soundcloud, or socials).</p>
+        clear and of equal level between speakers as much as possible. Open a show for details
+        and its RSS link. Please remember to support the authors of the podcasts below by subscribing
+        to their affiliate programs (Podimo, Patreon, Soundcloud, or socials).</p>
         <p class="hint apple-hint">Using Apple Podcasts? Open a show, copy its RSS link, then add it in Podcasts with "Follow a Show by URL" on iPhone or iPad, or "Add a Show by URL..." on Mac.</p>
         <div class="search-panel search-panel-hero">
           <label class="search-label" for="podcast-search">Find a show</label>
@@ -188,12 +187,9 @@ def _podcast_card(card: dict[str, Any]) -> str:
     raw_description = _plain_text(card.get("description", ""))
     raw_slug = str(card.get("slug", "")).strip("/")
     title = escape(raw_title)
-    description = escape(raw_description)
     slug = str(card.get("slug", "")).strip("/")
-    feed_url = escape(f"{slug}/feed.xml" if slug else "feed.xml")
     index_url = escape(f"{slug}/index.html" if slug else "index.html")
     image_url = card.get("image_url")
-    episodes = int(card.get("episode_count", 0))
     latest_episode = escape(str(card.get("latest_episode") if card.get("latest_episode") is not None else ""))
     latest_download = escape(str(card.get("latest_download") if card.get("latest_download") is not None else ""))
     mode_badge = _mode_badge(_resolved_mode_label(card), "mode-badge-card")
@@ -209,15 +205,10 @@ def _podcast_card(card: dict[str, Any]) -> str:
     return (
         f'<article class="{card_class}" data-search-text="{search_text}" '
         f'data-latest-episode="{latest_episode}" data-latest-download="{latest_download}">'
-        f"{mode_badge}"
         f"{image_markup}"
         "<div class=\"podcast-copy\">"
         f"<h3 class=\"podcast-title\"><a href=\"{index_url}\">{title}</a></h3>"
-        f"<p class=\"lede lede-small\">{description}</p>"
-        f"<p class=\"meta\">{episodes} published episode{'s' if episodes != 1 else ''}</p>"
-        "<div class=\"actions\">"
-        f"<button class=\"link copy-feed\" type=\"button\" data-feed-url=\"{feed_url}\" aria-label=\"Copy RSS feed URL\"><span class=\"rss-icon\" aria-hidden=\"true\">{_rss_icon()}</span><span>Copy RSS Link</span></button>"
-        "</div>"
+        f"{mode_badge}"
         "</div>"
         "</article>"
     )
@@ -337,14 +328,19 @@ def _shared_css() -> str:
     .hero-library {
       grid-template-columns: 1fr;
     }
-    .cover, .podcast-cover {
+    .cover {
       width: 100%;
       display: block;
       border-radius: 22px;
     }
-    .podcast-cover-link {
+    .podcast-cover-link, .podcast-cover {
       display: block;
-      border-radius: 22px;
+      border-radius: 10px;
+    }
+    .podcast-cover {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
     }
     .podcast-cover-link:focus-visible {
       outline: 3px solid rgba(12, 99, 255, 0.35);
@@ -382,8 +378,8 @@ def _shared_css() -> str:
       right: 24px;
     }
     .mode-badge-card {
-      top: 4px;
-      right: 0;
+      position: static;
+      font-size: 0.7rem;
     }
     h1 {
       margin: 0 0 12px;
@@ -432,10 +428,6 @@ def _shared_css() -> str:
       color: var(--muted);
       line-height: 1.55;
       font-size: 1.02rem;
-    }
-    .lede-small {
-      font-size: 0.96rem;
-      margin-bottom: 12px;
     }
     .actions {
       display: flex;
@@ -574,7 +566,8 @@ def _shared_css() -> str:
     }
     .podcasts {
       display: grid;
-      gap: 12px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 20px;
     }
     .search-panel {
       display: grid;
@@ -615,24 +608,24 @@ def _shared_css() -> str:
       display: none;
     }
     .podcast-card {
-      position: relative;
       display: grid;
-      grid-template-columns: 160px minmax(0, 1fr);
-      gap: 18px;
-      align-items: start;
-      padding: 2px 0;
-      border-top: 1px solid var(--line);
-    }
-    .podcast-card:first-child {
-      border-top: 0;
-      padding-top: 0;
+      grid-template-columns: 64px minmax(0, 1fr);
+      gap: 12px;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
     }
     .podcast-card-no-cover {
       grid-template-columns: minmax(0, 1fr);
     }
     .podcast-copy {
-      padding: 0.5em;
       min-width: 0;
+    }
+    .podcast-copy .podcast-title {
+      overflow-wrap: anywhere;
+    }
+    .podcast-copy .mode-badge-card {
+      margin-top: 4px;
     }
     .empty {
       margin: 0;
@@ -655,7 +648,7 @@ def _shared_css() -> str:
       margin-bottom: 12px;
     }
     @media (max-width: 760px) {
-      .hero, .podcast-card {
+      .hero {
         grid-template-columns: 1fr;
       }
       .mode-badge {
@@ -665,9 +658,6 @@ def _shared_css() -> str:
       }
       .mode-badge-hero {
         top: 16px;
-      }
-      .mode-badge-card {
-        top: 0;
       }
       .episode {
         grid-template-columns: 56px minmax(0, 1fr);
@@ -683,6 +673,11 @@ def _shared_css() -> str:
       }
       main {
         padding: 20px 14px 40px;
+      }
+    }
+    @media (max-width: 600px) {
+      .podcasts {
+        grid-template-columns: minmax(0, 1fr);
       }
     }
     """
