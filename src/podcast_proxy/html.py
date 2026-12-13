@@ -58,7 +58,7 @@ def write_podcast_index(
           </button>
           <a class="link apple-podcasts" data-feed-url="{escape(feed_url)}" hidden>Add to Apple Podcasts</a>
         </div>
-        <p class="hint apple-hint">Apple Podcasts: copy the RSS link, then use "Follow a Show by URL" on iPhone or iPad, or "Add a Show by URL..." on Mac.</p>
+        <p class="hint apple-hint">Select Copy RSS Link. In Apple Podcasts, open Follow a Show by URL from the Library menu (⋯) on iPhone or iPad, or from the File menu on Mac. Paste the link and select Follow.</p>
         <div class="search-panel search-panel-hero">
           <label class="search-label" for="episode-search">Find an episode</label>
           <input id="episode-search" class="search-input" type="search" placeholder="Type to filter episodes by title or date" autocomplete="off">
@@ -712,11 +712,34 @@ def _copy_script() -> str:
     return """
     (function () {
       var applePodcasts = document.querySelector('.apple-podcasts');
-      if (applePodcasts && /iPhone/.test(navigator.userAgent)) {
+      var isIPhone = /iPhone/.test(navigator.userAgent);
+      var isMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
+      if (applePodcasts && (isIPhone || isMac)) {
         var feed = new URL(applePodcasts.getAttribute('data-feed-url'), window.location.href);
         if (feed.protocol === 'https:' || feed.protocol === 'http:') {
           applePodcasts.href = 'podcast://' + feed.host + feed.pathname + feed.search;
           applePodcasts.hidden = false;
+          var appleHint = document.querySelector('.apple-hint');
+          if (isIPhone) {
+            appleHint.textContent = 'Tap Add to Apple Podcasts, then tap Follow in the app. If the URL field is empty, tap Copy RSS Link on this page and paste it into the field. To open the dialog manually, go to Library → ⋯ → Follow a Show by URL.';
+          } else {
+            appleHint.textContent = 'Click Add to Apple Podcasts to copy the RSS link and open Podcasts. In the dialog, press ⌘V and click Follow. If the dialog does not open, click Copy RSS Link and choose File → Follow a Show by URL in Podcasts.';
+            applePodcasts.addEventListener('click', function (event) {
+              var openPodcasts = function () {
+                window.location.href = applePodcasts.href;
+              };
+              var promptToCopy = function () {
+                window.prompt('Copy this RSS link, then paste it into Podcasts:', feed.href);
+              };
+
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                event.preventDefault();
+                navigator.clipboard.writeText(feed.href).catch(promptToCopy).then(openPodcasts);
+              } else {
+                promptToCopy();
+              }
+            });
+          }
         }
       }
 

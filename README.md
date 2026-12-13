@@ -420,6 +420,9 @@ base_url = "https://example.com/private/podfix/data/published"
 
 Apple Podcasts has been tested with HTTP Basic Auth in this kind of setup and works with protected feed URLs.
 
+- **iPhone.** Open the Podfix show page and tap **Add to Apple Podcasts**. In Podcasts, tap **Follow**. If the URL field is empty, return to the show page, tap **Copy RSS Link**, and paste the link into the dialog. To open the dialog manually, go to **Library → ⋯ → Follow a Show by URL** in Podcasts.
+- **Mac.** Open the Podfix show page and click **Add to Apple Podcasts**. This copies the RSS link and opens the Podcasts dialog. Press **⌘V** to paste the link, then click **Follow**. If the dialog does not open, click **Copy RSS Link** on the show page, choose **File → Follow a Show by URL** in Podcasts, paste the link, and click **Follow**.
+
 If you serve the generated files from nginx, keep a tokenized unauthenticated MP3 location under `/private/podfix/data/published/`, disable `gzip` there, and add `X-Robots-Tag` plus `Cache-Control` headers so podcast apps can stream the audio while bots are discouraged from indexing it. Keep the feed and pages themselves behind Basic Auth.
 
 ## Scheduling synchronization
