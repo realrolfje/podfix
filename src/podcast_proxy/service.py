@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -11,7 +11,15 @@ from urllib.parse import urlsplit
 
 from .artwork import process_artwork
 from .config import AppConfig, PodcastConfig
-from .feed import Episode, cache_artwork, fetch_feed, make_session, sort_episodes
+from .feed import (
+    Episode,
+    FeedSnapshot,
+    InvalidFeedError,
+    cache_artwork,
+    fetch_feed,
+    make_session,
+    sort_episodes,
+)
 from .media import (
     download_media,
     ensure_public_episode_path,
@@ -44,24 +52,27 @@ def sync(
     selected_podcasts = _selected_podcasts(config, podcast_slugs)
     summary_by_slug: dict[str, dict[str, Any]] = {}
     for podcast in selected_podcasts:
-        summary_by_slug[podcast.slug] = (
-            _sync_podcast(
+        try:
+            summary_by_slug[podcast.slug] = _sync_podcast(
                 podcast,
                 rebuild=rebuild,
                 rebuild_images=rebuild_images,
                 clean_stale=clean_stale,
                 process_all_episodes=process_all_episodes,
             )
-        )
+        except InvalidFeedError as exc:
+            LOGGER.warning("skipping feed update for %s: %s", podcast.slug, exc)
     summaries: list[dict[str, Any]] = []
     for podcast in config.podcasts:
-        processed_summary = summary_by_slug.get(podcast.slug)
-        if processed_summary is not None:
-            summaries.append(processed_summary)
+        summary = summary_by_slug.get(podcast.slug)
+        if summary is None:
+            summary = _summary_from_state(podcast, clean_stale=clean_stale)
+        if summary is None:
             continue
-        state_summary = _summary_from_state(podcast, clean_stale=clean_stale)
-        if state_summary:
-            summaries.append(state_summary)
+        # Older syncs could publish a placeholder after parsing an invalid response.
+        if summary["title"] == "Podcast Proxy" and not summary["episode_count"]:
+            continue
+        summaries.append(summary)
     summaries.sort(key=lambda item: str(item.get("title", "")).casefold())
     write_library_index(config, summaries)
     return SyncResult(index_path=config.public_index, summaries=summaries)
@@ -127,7 +138,7 @@ def _summary_from_state(
     _report_stale_public_files(
         config,
         metadata,
-        episode_records,
+        episode_state.values(),
         delete_files=clean_stale,
     )
     return _podcast_summary(config, metadata, episode_records)
@@ -162,6 +173,8 @@ def _sync_podcast(
             metadata = _normalize_metadata_urls(
                 config, state.get("feed", {}).get("metadata", {})
             )
+            if not metadata:
+                raise InvalidFeedError("upstream returned HTTP 304 without cached feed metadata")
             episode_state = dict(state.get("episodes", {}))
             state_changed = _prepare_episode_state_for_render(
                 config,
@@ -193,7 +206,7 @@ def _sync_podcast(
             _report_stale_public_files(
                 config,
                 metadata,
-                episode_records,
+                episode_state.values(),
                 delete_files=clean_stale,
             )
             write_feed(config, metadata, episode_records)
@@ -210,11 +223,15 @@ def _sync_podcast(
     episode_state = dict(state.get("episodes", {}))
     previous_mode = _resolved_mode(state.get("feed", {}).get("metadata", {}))
     next_episode_state: dict[str, dict[str, Any]] = dict(episode_state)
+    episodes = snapshot.episodes
+    if not rebuild:
+        eligible_guids = _retained_episode_guids(snapshot, episode_state, config.max_episodes)
+        episodes = [episode for episode in episodes if episode.guid in eligible_guids]
     if rebuild_images:
         next_episode_state = _rebuild_episode_artwork(
             session,
             config,
-            snapshot.episodes,
+            episodes,
             episode_state,
             snapshot.resolved_mode,
             enclosure_url_version,
@@ -224,13 +241,13 @@ def _sync_podcast(
         _refresh_missing_episode_artwork(
             session,
             config,
-            snapshot.episodes,
+            episodes,
             next_episode_state,
             snapshot.resolved_mode,
             config.max_episodes,
         )
         episodes_to_process = _episodes_to_process(
-            snapshot.episodes,
+            episodes,
             episode_state,
             snapshot.resolved_mode,
             previous_mode,
@@ -291,44 +308,21 @@ def _sync_podcast(
             if previous:
                 next_episode_state[episode.guid] = previous
 
-    if rebuild:
-        ordered_records = _renderable_records(
-            next_episode_state.values(),
-            snapshot.resolved_mode,
-            config.max_episodes,
-        )
-    else:
-        next_episode_state = _prune_episode_state(
-            snapshot.episodes,
-            next_episode_state,
-            snapshot.resolved_mode,
-            config.max_episodes,
-        )
-        ordered_records = _ordered_records(
-            snapshot.episodes,
-            next_episode_state,
-            snapshot.resolved_mode,
-            config.max_episodes,
-        )
+    if not rebuild:
+        next_episode_state = {
+            guid: record for guid, record in next_episode_state.items() if guid in eligible_guids
+        }
     _prepare_episode_state_for_render(
         config,
         next_episode_state,
         enclosure_url_version,
     )
     _drop_unavailable_episode_state(config, next_episode_state)
-    if rebuild:
-        ordered_records = _renderable_records(
-            next_episode_state.values(),
-            snapshot.resolved_mode,
-            config.max_episodes,
-        )
-    else:
-        ordered_records = _ordered_records(
-            snapshot.episodes,
-            next_episode_state,
-            snapshot.resolved_mode,
-            config.max_episodes,
-        )
+    ordered_records = _renderable_records(
+        next_episode_state.values(),
+        snapshot.resolved_mode,
+        config.max_episodes,
+    )
     _ensure_public_files_for_records(config, ordered_records)
     ordered_records = _available_episode_records(config, ordered_records)
     ordered_records = [
@@ -339,7 +333,7 @@ def _sync_podcast(
     _report_stale_public_files(
         config,
         metadata,
-        ordered_records,
+        next_episode_state.values(),
         delete_files=clean_stale,
     )
     write_feed(config, metadata, ordered_records)
@@ -896,7 +890,7 @@ def _drop_unavailable_episode_state(
 def _report_stale_public_files(
     config: PodcastConfig,
     metadata: dict[str, Any],
-    episode_records: list[dict[str, Any]],
+    episode_records: Collection[dict[str, Any]],
     *,
     delete_files: bool = False,
 ) -> None:
@@ -1066,41 +1060,32 @@ def _eligible_feed_window(
     return ordered_episodes
 
 
-def _ordered_records(
-    episodes: list[Episode],
+def _retained_episode_guids(
+    snapshot: FeedSnapshot,
     episode_state: dict[str, dict[str, Any]],
-    resolved_mode: str,
     max_episodes: int | None,
-) -> list[dict[str, Any]]:
-    eligible_guids = {
-        episode.guid for episode in _eligible_feed_window(episodes, resolved_mode, max_episodes)
+) -> set[str]:
+    upstream_episode_guids = snapshot.upstream_episode_guids
+    if upstream_episode_guids is None:
+        upstream_episode_guids = {episode.guid for episode in snapshot.episodes}
+    candidates = {
+        guid: record for guid, record in episode_state.items() if guid not in upstream_episode_guids
     }
-    records: list[dict[str, Any]] = []
-    for episode in _sort_episodes(episodes, resolved_mode):
-        if eligible_guids and episode.guid not in eligible_guids:
-            continue
-        record = episode_state.get(episode.guid)
-        if record:
-            records.append(record)
-    return records
-
-
-def _prune_episode_state(
-    episodes: list[Episode],
-    episode_state: dict[str, dict[str, Any]],
-    resolved_mode: str,
-    max_episodes: int | None,
-) -> dict[str, dict[str, Any]]:
     if max_episodes is None:
-        return episode_state
-    eligible_guids = {
-        episode.guid for episode in _eligible_feed_window(episodes, resolved_mode, max_episodes)
-    }
-    return {
-        guid: record
-        for guid, record in episode_state.items()
-        if guid in eligible_guids
-    }
+        return set(candidates).union(episode.guid for episode in snapshot.episodes)
+    for episode in snapshot.episodes:
+        candidates[episode.guid] = {
+            "guid": episode.guid,
+            "published": episode.published,
+            "episode_number": episode.episode_number,
+            "season_number": episode.season_number,
+        }
+    ordered = sorted(
+        candidates,
+        key=lambda guid: _record_sort_key(candidates[guid], snapshot.resolved_mode),
+        reverse=(snapshot.resolved_mode == "news"),
+    )
+    return set(ordered[:max_episodes])
 
 
 def _renderable_records(

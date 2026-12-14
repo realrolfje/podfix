@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from email.utils import formatdate
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 
-from podcast_proxy.config import FFMpegConfig, HTTPConfig, PodcastConfig
+from requests import Response
+
+from podcast_proxy.config import AppConfig, FFMpegConfig, HTTPConfig, PodcastConfig
 from podcast_proxy.feed import Episode, FeedSnapshot
 from podcast_proxy.rss import write_feed
 from podcast_proxy.service import (
@@ -23,8 +27,149 @@ from podcast_proxy.service import (
     _rebuild_episode_artwork,
     _sort_episodes,
     _sync_podcast,
+    sync,
 )
 from podcast_proxy.state import StateStore
+
+
+class InvalidFeedSyncTests(unittest.TestCase):
+    def test_error_page_keeps_published_show_and_omits_placeholders(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config = PodcastConfig(
+                slug="existing",
+                upstream_feed_url="https://upstream.example.com/feed.xml",
+                episode_title_include=None,
+                base_url="https://static.example.com",
+                output_dir=Path(temp_dir),
+                keep_original_downloads=False,
+                cache_artwork=False,
+                badge_artwork=False,
+                max_episodes=5,
+                podcast_mode="story",
+                media_path_token="media-change-me",
+                http=HTTPConfig(),
+                ffmpeg=FFMpegConfig(),
+            )
+            fresh = replace(config, slug="fresh")
+            legacy = replace(config, slug="legacy")
+            app = AppConfig(config.base_url, config.output_dir, config.http, [config, fresh, legacy])
+            app.ensure_directories()
+            StateStore(legacy.state_file).save({
+                "feed": {"metadata": {"title": "Podcast Proxy", "resolved_mode": "story"}},
+                "episodes": {},
+            })
+
+            valid = Response()
+            valid.status_code = 200
+            valid.headers["ETag"] = '"valid"'
+            valid._content = b'<rss version="2.0"><channel><title>Real Series</title></channel></rss>'
+            invalid = Response()
+            invalid.status_code = 200
+            invalid.headers["ETag"] = '"error"'
+            invalid._content = b"<html><body>Temporarily unavailable</body></html>"
+            session = Mock()
+            session.get.side_effect = [valid, invalid, invalid, invalid]
+            with patch("podcast_proxy.service.make_session", return_value=session):
+                sync(app, podcast_slugs=[config.slug])
+                previous = {
+                    path: path.read_bytes()
+                    for path in (config.state_file, config.public_feed, config.public_index)
+                }
+                with self.assertLogs("podcast_proxy.service", level="WARNING") as logs:
+                    result = sync(app)
+
+            self.assertEqual(len(logs.records), 3)
+            self.assertEqual([summary["title"] for summary in result.summaries], ["Real Series"])
+            library = result.index_path.read_text(encoding="utf-8")
+            self.assertIn("Real Series", library)
+            self.assertNotIn("Podcast Proxy", library)
+            self.assertFalse(fresh.state_file.exists())
+            self.assertFalse(fresh.public_index.exists())
+            for path, content in previous.items():
+                self.assertEqual(path.read_bytes(), content)
+
+
+class EpisodeCleanupTests(unittest.TestCase):
+    def test_cleanup_keeps_missing_upstream_episode_and_reuses_it_on_return(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config = PodcastConfig(
+                slug="bob",
+                upstream_feed_url="https://upstream.example.com/feed.xml",
+                episode_title_include="^Episode",
+                base_url="https://static.example.com",
+                output_dir=Path(temp_dir),
+                keep_original_downloads=False,
+                cache_artwork=False,
+                badge_artwork=False,
+                max_episodes=2,
+                podcast_mode="news",
+                media_path_token="media-change-me",
+                http=HTTPConfig(),
+                ffmpeg=FFMpegConfig(),
+            )
+            config.ensure_directories()
+            titles = {
+                "missing": "Episode returned",
+                "current": "Episode current",
+                "over-limit": "Episode older",
+                "filtered": "Trailer",
+            }
+            records = {}
+            for index, (guid, title) in enumerate(titles.items()):
+                published = formatdate(1765440000 - index * 86400, usegmt=True)
+                filename = config.published_episode_filename(guid)
+                (config.public_episodes_dir / filename).write_bytes(b"audio")
+                records[guid] = {
+                    "guid": guid,
+                    "title": title,
+                    "description": "",
+                    "published": published,
+                    "signature": f"{guid}|audio/mpeg|{published}|{title}",
+                    "processed_file": filename,
+                    "enclosure_length": 5,
+                    "enclosure_type": "audio/mpeg",
+                }
+            store = StateStore(config.state_file)
+            store.save({"feed": {"metadata": {"title": "Bob"}}, "episodes": records})
+
+            def response(*guids: str) -> Response:
+                body = ['<rss version="2.0"><channel><title>Bob</title>']
+                for guid in guids:
+                    body.append(
+                        f'<item><guid>{guid}</guid><title>{titles[guid]}</title>'
+                        f'<pubDate>{records[guid]["published"]}</pubDate>'
+                        f'<enclosure url="https://upstream.example.com/{guid}.mp3" '
+                        'type="audio/mpeg" length="5"/></item>'
+                    )
+                body.append("</channel></rss>")
+                result = Response()
+                result.status_code = 200
+                result._content = "".join(body).encode()
+                return result
+
+            session = Mock()
+            session.get.side_effect = [
+                response("current", "over-limit", "filtered"),
+                response("missing"),
+            ]
+            with (
+                patch("podcast_proxy.service.make_session", return_value=session),
+                patch("podcast_proxy.service.download_media") as download,
+                self.assertLogs("podcast_proxy.service", level="WARNING"),
+            ):
+                _sync_podcast(config, False, False, True, False)
+                retained = store.load()["episodes"]
+                self.assertEqual(set(retained), {"current", "missing"})
+                self.assertIn(titles["missing"], config.public_index.read_text())
+                self.assertIn(titles["missing"], config.public_feed.read_text())
+                for guid in ("over-limit", "filtered"):
+                    self.assertFalse((config.public_episodes_dir / records[guid]["processed_file"]).exists())
+                self.assertTrue((config.public_episodes_dir / records["missing"]["processed_file"]).exists())
+                _sync_podcast(config, False, False, True, False)
+
+            download.assert_not_called()
+            self.assertIn(titles["missing"], config.public_index.read_text())
+            self.assertIn("missing", store.load()["episodes"])
 
 
 class RebuildImagesTests(unittest.TestCase):

@@ -168,6 +168,8 @@ Refresh selected shows only (repeatable):
 
 `sync`, `refresh`, `rebuild`, and `rebuild-images` all accept `--clean-stale`. Without it, Podfix only logs warnings for stale published files. With it, Podfix deletes stale published files and prunes empty directories in the affected podcast tree.
 
+If a processed episode disappears from the upstream feed, Podfix keeps it in the published RSS feed and on disk as long as it fits the show's episode limit. Shows with an unlimited limit keep those episodes indefinitely.
+
 Serve the generated feed locally:
 
 ```bash

@@ -43,6 +43,11 @@ class FeedSnapshot:
     last_modified: str | None
     not_modified: bool = False
     resolved_mode: str = "news"
+    upstream_episode_guids: set[str] | None = None
+
+
+class InvalidFeedError(ValueError):
+    """The upstream response did not contain a usable podcast feed."""
 
 
 def make_session(config: PodcastConfig) -> requests.Session:
@@ -91,8 +96,14 @@ def fetch_feed(
 
     parsed = feedparser.parse(response.content)
     feed = parsed.feed
-    entries = list(parsed.entries)
-    episodes = [_entry_to_episode(entry) for entry in entries if _has_enclosure(entry)]
+    entries = [entry for entry in parsed.entries if _has_enclosure(entry)]
+    if not parsed.version or (
+        not entries and (parsed.bozo or not str(feed.get("title", "")).strip())
+    ):
+        raise InvalidFeedError("upstream response did not contain a usable podcast feed")
+
+    episodes = [_entry_to_episode(entry) for entry in entries]
+    upstream_episode_guids = {episode.guid for episode in episodes}
     episodes = _filter_episodes(episodes, config)
     resolved_mode = _resolve_podcast_mode(feed, config.podcast_mode)
     episodes = sort_episodes(episodes, resolved_mode)
@@ -117,6 +128,7 @@ def fetch_feed(
         etag=response.headers.get("ETag"),
         last_modified=response.headers.get("Last-Modified"),
         resolved_mode=resolved_mode,
+        upstream_episode_guids=upstream_episode_guids,
     )
 
 
