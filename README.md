@@ -74,13 +74,13 @@ Serve `output/data/published/` with `podfix serve` or a [private static web serv
 
 This quick start sets up Podfix on your own machine at `http://localhost:8080`. If you already have a server setup, use its existing `config.server.toml` and go straight to [Usage](#usage).
 
-For a new local setup, copy the local example from the repository root:
+From the repository root, copy the example to the configuration file used by the commands below:
 
 ```bash
-cp -n config.local.example.toml config.server.toml
+cp -n config.server.example.toml config.server.toml
 ```
 
-Open `config.server.toml` and set your own `media_path_token` and `[http]` credentials. The local example uses `http://localhost:8080` and writes to `./output`.
+In `config.server.toml`, set `base_url = "http://localhost:8080"` and `output_dir = "./output"` for local use. Set your own `media_path_token` and `[http]` credentials.
 
 Sync one show and start the local server:
 
@@ -95,11 +95,13 @@ On its first run, `podfix.sh` creates a virtual environment and installs Podfix 
 
 ## Configuration
 
-Both [the local example](./config.local.example.toml) and [the server example](./config.server.example.toml) include the show definitions in [config.shared.toml](./config.shared.toml). Edit the shared list to choose which shows to process, or use a standalone config for a different list. Podcasts defined in included files are loaded before podcasts defined in the current file.
+Use `config.server.toml` for machine-specific settings. It includes the show definitions from `config.shared.toml` when copied from the server example. Edit the shared list to choose which shows to process, or use a standalone config for a different list. [Server example](./config.server.example.toml) · [Shared show definitions](./config.shared.toml)
 
-The [configuration reference](./CONFIGURATION.md) covers standalone and split configs, feed modes and episode limits, and per-show audio settings. For a new nginx setup, use the server example as the starting point for `config.server.toml` and set the paths and URL for your server.
+For nginx hosting, set `base_url` and `output_dir` for your server in `config.server.toml`. See the configuration reference for standalone and split configs, feed modes, episode limits, and per-show audio settings. [Configuration reference](./CONFIGURATION.md)
 
 ## Usage
+
+The examples use `config.server.toml`. If you keep your config at a different path, pass that path with `--config`.
 
 All commands accept a top-level `--log-level` (default `INFO`, e.g. `DEBUG`, `WARNING`):
 

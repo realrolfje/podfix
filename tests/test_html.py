@@ -98,7 +98,7 @@ class HtmlTests(unittest.TestCase):
         )
         self.assertLess(html.index('meta-chip">S2 E7'), html.index('meta-date">Thu, 11 Dec 2025 15:47:00 +0100'))
 
-    def test_write_podcast_index_shows_duration_in_play_button(self) -> None:
+    def test_write_podcast_index_renders_inline_audio_and_duration(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             config = PodcastConfig(
                 slug="serial-show",
@@ -137,7 +137,15 @@ class HtmlTests(unittest.TestCase):
             destination = write_podcast_index(config, metadata, episode_records)
             html = destination.read_text(encoding="utf-8")
 
-        self.assertIn(">Play 1:02:03</span>", html)
+        self.assertIn('<span class="meta-duration">1:02:03</span>', html)
+        self.assertIn('id="episode-list" data-show="serial-show"', html)
+        self.assertIn('class="episode-playback" data-episode="guid-1"', html)
+        self.assertIn('class="episode-history" hidden', html)
+        self.assertIn(
+            '<audio class="episode-player" controls preload="none" '
+            'src="https://example.com/1.mp3" aria-label="Audio for Episode 1"></audio>',
+            html,
+        )
 
     def test_write_podcast_index_links_to_podfix_blogpost(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
