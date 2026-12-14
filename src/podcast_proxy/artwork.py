@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import requests
 
 from .config import PodcastConfig
-from .utils import sha1_text
+from .utils import artwork_replacement, sha1_text
 
 
 BADGE_TEXT = "PODFIXED"
@@ -34,10 +34,11 @@ def process_artwork(
     image = Image.open(BytesIO(response.content)).convert("RGBA")
     image = _resize_for_public_artwork(image)
     badged = _add_badge(image)
-    if extension.lower() in {".jpg", ".jpeg"}:
-        badged.convert("RGB").save(destination, quality=85, optimize=True)
-    else:
-        badged.save(destination, optimize=True)
+    with artwork_replacement(destination, config.public_root_dir) as staged:
+        if extension.lower() in {".jpg", ".jpeg"}:
+            badged.convert("RGB").save(staged, quality=85, optimize=True)
+        else:
+            badged.save(staged, optimize=True)
     return f"{config.public_base_url}/images/{filename}"
 
 

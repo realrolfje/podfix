@@ -30,6 +30,7 @@ from podcast_proxy.service import (
     sync,
 )
 from podcast_proxy.state import StateStore
+from podcast_proxy.utils import sha1_text
 
 
 class InvalidFeedSyncTests(unittest.TestCase):
@@ -793,6 +794,17 @@ class RebuildImagesTests(unittest.TestCase):
                     }
                 },
             }
+            pending_episode = replace(
+                episode,
+                guid="guid-2",
+                image_url="https://upstream.example.com/pending.jpg",
+            )
+            state["episodes"]["guid-2"] = {
+                **state["episodes"]["guid-1"],
+                "guid": "guid-2",
+                "processed_file": "guid-2.mp3",
+                "public_media_file": config.public_media_relative_path("guid-2.mp3"),
+            }
             StateStore(config.state_file).save(state)
             refreshed_image_url = (
                 "https://static.example.com/private/podfix/data/published/losse-eindjes/images/refreshed.jpg"
@@ -800,6 +812,17 @@ class RebuildImagesTests(unittest.TestCase):
             refreshed_image = config.public_images_dir / "refreshed.jpg"
             refreshed_image.parent.mkdir(parents=True, exist_ok=True)
             refreshed_image.write_bytes(b"art")
+            pending_image = (
+                config.public_images_dir / f"artwork-{sha1_text(pending_episode.image_url)}.jpg"
+            )
+            orphan_image = config.public_images_dir / "artwork-orphan.jpg"
+            orphan_image.write_bytes(b"orphan")
+
+            def refresh_artwork(session, podcast_config, image_url):
+                if image_url == pending_episode.image_url:
+                    pending_image.write_bytes(b"pending art")
+                    return f"{podcast_config.public_base_url}/images/{pending_image.name}"
+                return refreshed_image_url
 
             with (
                 patch("podcast_proxy.service.make_session", return_value=object()),
@@ -811,7 +834,7 @@ class RebuildImagesTests(unittest.TestCase):
                             "description": "desc",
                             "resolved_mode": "news",
                         },
-                        episodes=[episode],
+                        episodes=[episode, pending_episode],
                         etag="etag-1",
                         last_modified="last-modified-1",
                         resolved_mode="news",
@@ -819,17 +842,28 @@ class RebuildImagesTests(unittest.TestCase):
                 ),
                 patch(
                     "podcast_proxy.service._process_episode_artwork",
-                    return_value=refreshed_image_url,
+                    side_effect=refresh_artwork,
                 ) as process_episode_artwork,
-                patch("podcast_proxy.service.write_feed"),
+                patch("podcast_proxy.service.write_feed") as publish_feed,
                 patch("podcast_proxy.service.write_podcast_index"),
                 patch("podcast_proxy.service.write_library_index"),
             ):
+                publish_feed.side_effect = OSError("feed write failed")
+                with self.assertRaisesRegex(OSError, "feed write failed"):
+                    _sync_podcast(
+                        config,
+                        rebuild=False,
+                        rebuild_images=False,
+                        clean_stale=True,
+                        process_all_episodes=False,
+                    )
+                self.assertTrue(orphan_image.exists())
+                publish_feed.side_effect = None
                 summary = _sync_podcast(
                     config,
                     rebuild=False,
                     rebuild_images=False,
-                    clean_stale=False,
+                    clean_stale=True,
                     process_all_episodes=False,
                 )
 
@@ -839,11 +873,14 @@ class RebuildImagesTests(unittest.TestCase):
                 saved_state["episodes"]["guid-1"]["image_url"],
                 refreshed_image_url,
             )
-            process_episode_artwork.assert_called_once_with(
-                unittest.mock.ANY,
-                config,
-                "https://upstream.example.com/art.jpg",
+            process_episode_artwork.assert_any_call(unittest.mock.ANY, config, episode.image_url)
+            process_episode_artwork.assert_any_call(
+                unittest.mock.ANY, config, pending_episode.image_url
             )
+            self.assertNotIn(pending_episode.guid, saved_state["episodes"])
+            self.assertTrue(pending_image.exists())
+            self.assertTrue(refreshed_image.exists())
+            self.assertFalse(orphan_image.exists())
 
     def test_sync_backfills_episode_metadata_for_existing_episode_without_reprocessing(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

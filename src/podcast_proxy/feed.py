@@ -12,7 +12,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from .config import PodcastConfig
-from .utils import sanitize_filename, sha1_text
+from .utils import artwork_replacement, sanitize_filename, sha1_text
 
 
 @dataclass(slots=True)
@@ -144,7 +144,8 @@ def cache_artwork(
     ) or Path(image_url).suffix or ".img"
     filename = f"artwork-{sha1_text(image_url)}{extension}"
     destination = config.public_images_dir / filename
-    destination.write_bytes(response.content)
+    with artwork_replacement(destination, config.public_root_dir) as staged:
+        staged.write_bytes(response.content)
     public_url = f"{config.public_base_url}/images/{filename}"
     return public_url, response.headers.get("Content-Type")
 

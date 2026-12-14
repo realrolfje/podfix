@@ -28,7 +28,7 @@ from .media import (
 from .html import write_library_index, write_podcast_index
 from .rss import write_feed
 from .state import StateStore
-from .utils import sanitize_filename
+from .utils import sanitize_filename, sha1_text
 
 
 LOGGER = logging.getLogger(__name__)
@@ -48,7 +48,6 @@ def sync(
     clean_stale: bool = False,
     process_all_episodes: bool = False,
 ) -> SyncResult:
-    _cleanup_legacy_root_public(config)
     selected_podcasts = _selected_podcasts(config, podcast_slugs)
     summary_by_slug: dict[str, dict[str, Any]] = {}
     for podcast in selected_podcasts:
@@ -66,7 +65,7 @@ def sync(
     for podcast in config.podcasts:
         summary = summary_by_slug.get(podcast.slug)
         if summary is None:
-            summary = _summary_from_state(podcast, clean_stale=clean_stale)
+            summary = _summary_from_state(podcast)
         if summary is None:
             continue
         # Older syncs could publish a placeholder after parsing an invalid response.
@@ -97,11 +96,7 @@ def _selected_podcasts(
     return selected
 
 
-def _summary_from_state(
-    config: PodcastConfig,
-    *,
-    clean_stale: bool,
-) -> dict[str, Any] | None:
+def _summary_from_state(config: PodcastConfig) -> dict[str, Any] | None:
     state_store = StateStore(config.state_file)
     state = state_store.load()
     enclosure_url_version = _state_enclosure_url_version(state)
@@ -139,7 +134,6 @@ def _summary_from_state(
         config,
         metadata,
         episode_state.values(),
-        delete_files=clean_stale,
     )
     return _podcast_summary(config, metadata, episode_records)
 
@@ -203,19 +197,24 @@ def _sync_podcast(
                 _normalize_record_urls(config, record, enclosure_url_version)
                 for record in episode_records
             ]
+            write_feed(config, metadata, episode_records)
+            write_podcast_index(config, metadata, episode_records)
             _report_stale_public_files(
                 config,
                 metadata,
                 episode_state.values(),
                 delete_files=clean_stale,
             )
-            write_feed(config, metadata, episode_records)
-            write_podcast_index(config, metadata, episode_records)
             summary = _podcast_summary(config, metadata, episode_records)
             summary["processed_episodes"] = processed_episodes
             return summary
 
-    metadata = _process_metadata_artwork(session, config, dict(snapshot.metadata))
+    metadata = _process_metadata_artwork(
+        session,
+        config,
+        dict(snapshot.metadata),
+        previous_image_url=state.get("feed", {}).get("metadata", {}).get("image_url"),
+    )
     latest_feed_episode = _latest_published_at(episode.published for episode in snapshot.episodes)
     if latest_feed_episode is not None:
         metadata["latest_feed_episode"] = latest_feed_episode.timestamp()
@@ -276,7 +275,12 @@ def _sync_podcast(
             )
         try:
             LOGGER.info("processing %s: %s", config.slug, episode.title)
-            image_url = _process_episode_artwork(session, config, episode.image_url)
+            image_url = _process_episode_artwork(
+                session,
+                config,
+                episode.image_url,
+                previous_image_url=previous.get("image_url") if previous else None,
+            )
             source_path = download_media(session, config, episode)
             downloaded_at = source_path.stat().st_mtime
             public_path = transcode_media_with_options(
@@ -330,12 +334,6 @@ def _sync_podcast(
         for record in ordered_records
     ]
     metadata = _normalize_metadata_urls(config, metadata)
-    _report_stale_public_files(
-        config,
-        metadata,
-        next_episode_state.values(),
-        delete_files=clean_stale,
-    )
     write_feed(config, metadata, ordered_records)
     write_podcast_index(config, metadata, ordered_records)
 
@@ -349,6 +347,22 @@ def _sync_podcast(
         "episodes": next_episode_state,
     }
     state_store.save(next_state)
+
+    _report_stale_public_files(
+        config,
+        metadata,
+        next_episode_state.values(),
+        delete_files=clean_stale,
+        upstream_artwork_urls=[
+            snapshot.metadata.get("image_url"),
+            *(
+                episode.image_url
+                for episode in _eligible_feed_window(
+                    episodes, snapshot.resolved_mode, config.max_episodes
+                )
+            ),
+        ],
+    )
     summary = _podcast_summary(config, metadata, ordered_records)
     summary["processed_episodes"] = processed_episodes
     return summary
@@ -358,9 +372,15 @@ def _process_metadata_artwork(
     session: Any,
     config: PodcastConfig,
     metadata: dict[str, Any],
+    *,
+    previous_image_url: str | None = None,
 ) -> dict[str, Any]:
     image_url = metadata.get("image_url")
-    if not image_url or not (config.cache_artwork or config.badge_artwork):
+    if not (config.cache_artwork or config.badge_artwork):
+        return metadata
+    if not image_url:
+        if previous := _existing_local_artwork_url(config, previous_image_url):
+            metadata["image_url"] = previous
         return metadata
     try:
         if config.badge_artwork:
@@ -370,6 +390,7 @@ def _process_metadata_artwork(
             metadata["image_url"] = cached_url
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("artwork cache failed for %s: %s", config.slug, exc)
+        metadata["image_url"] = _existing_local_artwork_url(config, previous_image_url) or image_url
     return metadata
 
 
@@ -377,9 +398,13 @@ def _process_episode_artwork(
     session: Any,
     config: PodcastConfig,
     image_url: str | None,
+    *,
+    previous_image_url: str | None = None,
 ) -> str | None:
-    if not image_url or not (config.cache_artwork or config.badge_artwork):
+    if not (config.cache_artwork or config.badge_artwork):
         return image_url
+    if not image_url:
+        return _existing_local_artwork_url(config, previous_image_url)
     try:
         if config.badge_artwork:
             return process_artwork(session, config, image_url)
@@ -387,7 +412,15 @@ def _process_episode_artwork(
         return cached_url
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("episode artwork cache failed for %s: %s", config.slug, exc)
-        return image_url
+        return _existing_local_artwork_url(config, previous_image_url) or image_url
+
+
+def _existing_local_artwork_url(config: PodcastConfig, url: str | None) -> str | None:
+    if not url:
+        return None
+    normalized = _normalize_local_artwork_url(config, url)
+    path = _local_public_path_from_url(config, normalized)
+    return normalized if path is not None and path.is_file() else None
 
 
 def _rebuild_episode_artwork(
@@ -406,7 +439,12 @@ def _rebuild_episode_artwork(
         LOGGER.info("rebuilding artwork for %s: %s", config.slug, episode.title)
         rebuilt_record = {
             **previous,
-            "image_url": _process_episode_artwork(session, config, episode.image_url),
+            "image_url": _process_episode_artwork(
+                session,
+                config,
+                episode.image_url,
+                previous_image_url=previous.get("image_url"),
+            ),
         }
         rebuilt_record = _merge_episode_metadata(
             rebuilt_record,
@@ -893,6 +931,7 @@ def _report_stale_public_files(
     episode_records: Collection[dict[str, Any]],
     *,
     delete_files: bool = False,
+    upstream_artwork_urls: Collection[str | None] | None = None,
 ) -> None:
     expected_files = {
         config.public_feed.resolve(),
@@ -914,6 +953,10 @@ def _report_stale_public_files(
         config.public_dir,
         config.public_media_root_dir / config.slug,
     ]
+    # Episodes awaiting audio can still need their cached artwork on a later sync.
+    upstream_artwork_stems = {
+        f"artwork-{sha1_text(url)}" for url in upstream_artwork_urls or () if url
+    }
 
     seen: set[Path] = set()
     for root in candidate_roots:
@@ -927,6 +970,10 @@ def _report_stale_public_files(
                 continue
             seen.add(resolved)
             if resolved not in expected_files:
+                if path.parent == config.public_images_dir and (
+                    upstream_artwork_urls is None or path.stem in upstream_artwork_stems
+                ):
+                    continue
                 if delete_files:
                     path.unlink()
                     LOGGER.warning(
@@ -1158,17 +1205,3 @@ def _resolved_mode(metadata: dict[str, Any]) -> str:
     if itunes_type == "serial":
         return "story"
     return "news"
-
-
-def _cleanup_legacy_root_public(config: AppConfig) -> None:
-    for name in ("feed.xml", "episodes", "images"):
-        path = config.public_dir / name
-        if path.is_file():
-            path.unlink()
-        elif path.is_dir():
-            for child in sorted(path.rglob("*"), reverse=True):
-                if child.is_file():
-                    child.unlink()
-                elif child.is_dir():
-                    child.rmdir()
-            path.rmdir()
