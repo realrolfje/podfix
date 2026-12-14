@@ -182,7 +182,7 @@ def _episode_card(
         f'<audio class="episode-player" controls preload="none" '
         f'src="{enclosure_url}" aria-label="Audio for {title}"></audio>'
         '<div class="episode-history" hidden>'
-        '<span class="episode-progress"></span> '
+        '<span class="episode-played" hidden>Played</span> '
         '<button class="episode-restart" type="button"></button>'
         '</div></div>'
         "</article>"
@@ -836,15 +836,6 @@ def _copy_script() -> str:
           });
         }, true);
 
-        const formatPosition = seconds => {
-          const whole = Math.floor(seconds);
-          const hours = Math.floor(whole / 3600);
-          const minutes = Math.floor(whole / 60) % 60;
-          const remainder = String(whole % 60).padStart(2, '0');
-          return hours
-            ? hours + ':' + String(minutes).padStart(2, '0') + ':' + remainder
-            : minutes + ':' + remainder;
-        };
         const saveActiveProgress = [];
 
         players.forEach(player => {
@@ -854,7 +845,7 @@ def _copy_script() -> str:
             episodeList.dataset.show, playback.dataset.episode
           ]);
           const history = playback.querySelector('.episode-history');
-          const progress = playback.querySelector('.episode-progress');
+          const played = playback.querySelector('.episode-played');
           const restart = playback.querySelector('.episode-restart');
           let lastSaved = 0;
           let hasPlayed = false;
@@ -867,7 +858,7 @@ def _copy_script() -> str:
 
           const updateHistory = (position, finished) => {
             history.hidden = !finished && position <= 0;
-            progress.textContent = finished ? 'Played' : 'Resume at ' + formatPosition(position);
+            played.hidden = !finished;
             restart.textContent = finished ? 'Play again' : 'Play from beginning';
           };
           if (saved && Number.isFinite(saved.position) && saved.position >= 0) {
