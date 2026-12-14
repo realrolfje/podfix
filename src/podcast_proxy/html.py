@@ -69,7 +69,7 @@ def write_podcast_index(
     <section>
       <h2>Recent Episodes</h2>
       <p id="episode-search-empty" class="empty search-empty" aria-live="polite"></p>
-      <div class="episodes" id="episode-list">
+      <div class="episodes" id="episode-list" data-show="{escape(config.slug)}">
         {items_markup}
       </div>
     </section>
@@ -149,6 +149,7 @@ def _episode_card(
     title = escape(raw_title)
     published = escape(raw_published)
     enclosure_url = escape(_relative_episode_url(str(record.get("enclosure_url", "#"))))
+    episode_id = escape(str(record.get("guid") or record.get("enclosure_url") or ""))
     image_url = str(record.get("image_url") or fallback_image_url or "")
     episode_meta = _episode_meta_label(record)
     duration_label = _duration_label(record.get("duration_seconds"))
@@ -157,6 +158,8 @@ def _episode_card(
         meta_parts.append(f'<span class="meta-chip">{escape(episode_meta)}</span>')
     if published:
         meta_parts.append(f'<span class="meta-date">{published}</span>')
+    if duration_label:
+        meta_parts.append(f'<span class="meta-duration">{escape(duration_label)}</span>')
     meta_markup = " ".join(meta_parts)
     search_text = escape(
         " ".join(
@@ -169,16 +172,19 @@ def _episode_card(
             f'<img class="episode-image" src="{escape(_relative_podcast_image_url(image_url))}" alt="{title} artwork">'
         )
     return (
-        f"<article class=\"episode\" data-search-text=\"{search_text}\">"
+        f'<article class="episode" data-search-text="{search_text}">'
         f"{image_markup}"
         "<div class=\"episode-copy\">"
         f"<h3 class=\"episode-title\">{title}</h3>"
         f"<div class=\"meta\">{meta_markup}</div>"
         "</div>"
-        f"<a class=\"audio play-button\" href=\"{enclosure_url}\" aria-label=\"Play processed MP3\">"
-        "<span class=\"play-icon\" aria-hidden=\"true\">&#9654;</span>"
-        f"<span>{escape(_play_button_label(duration_label))}</span>"
-        "</a>"
+        f'<div class="episode-playback" data-episode="{episode_id}">'
+        f'<audio class="episode-player" controls preload="none" '
+        f'src="{enclosure_url}" aria-label="Audio for {title}"></audio>'
+        '<div class="episode-history" hidden>'
+        '<span class="episode-progress"></span> '
+        '<button class="episode-restart" type="button"></button>'
+        '</div></div>'
         "</article>"
     )
 
@@ -255,12 +261,6 @@ def _duration_label(value: Any) -> str | None:
     if hours:
         return f"{hours}:{minutes:02d}:{seconds:02d}"
     return f"{minutes}:{seconds:02d}"
-
-
-def _play_button_label(duration_label: str | None) -> str:
-    if duration_label:
-        return f"Play {duration_label}"
-    return "Play"
 
 
 def _resolved_mode_label(data: dict[str, Any]) -> str:
@@ -487,7 +487,7 @@ def _shared_css() -> str:
     }
     .episode {
       display: grid;
-      grid-template-columns: 72px minmax(0, 1fr) auto;
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 300px);
       gap: 14px;
       align-items: center;
       padding: 16px 0;
@@ -510,31 +510,33 @@ def _shared_css() -> str:
       font-size: 1.05rem;
       line-height: 1.3;
     }
-    .audio, .podcast-title a {
+    .podcast-title a {
       color: var(--accent);
       text-decoration: none;
       font-weight: 700;
     }
-    .play-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 42px;
-      padding: 0 16px;
-      border-radius: 999px;
-      border: 1px solid rgba(12, 99, 255, 0.18);
-      background: rgba(12, 99, 255, 0.08);
-      gap: 8px;
-      white-space: nowrap;
+    .episode-copy {
+      grid-column: 2;
     }
-    .play-icon {
-      display: inline-flex;
-      width: 18px;
-      height: 18px;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.9rem;
-      line-height: 1;
+    .episode-playback {
+      grid-column: 3;
+    }
+    .episode-player {
+      display: block;
+      width: 100%;
+    }
+    .episode-history {
+      margin-top: 4px;
+      font-size: 0.875rem;
+    }
+    .episode-restart {
+      padding: 4px;
+      border: 0;
+      background: none;
+      color: #0b4cc7;
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
     }
     .meta {
       display: flex;
@@ -664,7 +666,7 @@ def _shared_css() -> str:
         top: 16px;
       }
       .episode {
-        grid-template-columns: 56px minmax(0, 1fr);
+        grid-template-columns: auto minmax(0, 1fr);
         align-items: start;
       }
       .episode-image {
@@ -672,8 +674,8 @@ def _shared_css() -> str:
         height: 56px;
         border-radius: 12px;
       }
-      .play-button {
-        grid-column: 2;
+      .episode-playback {
+        grid-column: 1 / -1;
       }
       main {
         padding: 20px 14px 40px;
@@ -822,6 +824,96 @@ def _copy_script() -> str:
 
       wireSearch('podcast-search', 'podcast-search-status', 'podcast-search-empty', '.podcast-card', 'podcast', 'podcasts');
       wireSearch('episode-search', 'episode-search-status', 'episode-search-empty', '.episode', 'episode', 'episodes');
+
+      const episodeList = document.getElementById('episode-list');
+      if (episodeList) {
+        const players = episodeList.querySelectorAll('.episode-player');
+        episodeList.addEventListener('play', event => {
+          const current = event.target;
+          if (!current.matches('.episode-player') || current.paused) return;
+          players.forEach(player => {
+            if (player !== current && !player.paused) player.pause();
+          });
+        }, true);
+
+        const formatPosition = seconds => {
+          const whole = Math.floor(seconds);
+          const hours = Math.floor(whole / 3600);
+          const minutes = Math.floor(whole / 60) % 60;
+          const remainder = String(whole % 60).padStart(2, '0');
+          return hours
+            ? hours + ':' + String(minutes).padStart(2, '0') + ':' + remainder
+            : minutes + ':' + remainder;
+        };
+        const saveActiveProgress = [];
+
+        players.forEach(player => {
+          const playback = player.closest('.episode-playback');
+          if (!playback.dataset.episode) return;
+          const key = 'podfix:playback:' + JSON.stringify([
+            episodeList.dataset.show, playback.dataset.episode
+          ]);
+          const history = playback.querySelector('.episode-history');
+          const progress = playback.querySelector('.episode-progress');
+          const restart = playback.querySelector('.episode-restart');
+          let lastSaved = 0;
+          let hasPlayed = false;
+          let saved = null;
+          try {
+            saved = JSON.parse(window.localStorage.getItem(key));
+          } catch {
+            // Playback remains available when storage is disabled or unreadable.
+          }
+
+          const updateHistory = (position, finished) => {
+            history.hidden = !finished && position <= 0;
+            progress.textContent = finished ? 'Played' : 'Resume at ' + formatPosition(position);
+            restart.textContent = finished ? 'Play again' : 'Play from beginning';
+          };
+          if (saved && Number.isFinite(saved.position) && saved.position >= 0) {
+            const finished = saved.finished === true;
+            if (!finished) player.currentTime = saved.position;
+            updateHistory(saved.position, finished);
+          }
+
+          const saveProgress = () => {
+            const position = player.currentTime;
+            const finished = player.ended;
+            if (!Number.isFinite(position)) return;
+            lastSaved = Date.now();
+            try {
+              window.localStorage.setItem(key, JSON.stringify({ position, finished }));
+            } catch {
+              // Keep the controls usable even if progress cannot be saved.
+            }
+            updateHistory(position, finished);
+          };
+
+          restart.addEventListener('click', () => {
+            player.currentTime = 0;
+            saveProgress();
+            player.play().catch(() => {});
+          });
+          player.addEventListener('play', () => { hasPlayed = true; });
+          player.addEventListener('timeupdate', () => {
+            if (!player.paused && Date.now() - lastSaved >= 5000) saveProgress();
+          });
+          player.addEventListener('pause', saveProgress);
+          player.addEventListener('ended', saveProgress);
+          player.addEventListener('seeked', () => {
+            if (hasPlayed) saveProgress();
+          });
+          saveActiveProgress.push(() => {
+            if (!player.paused && hasPlayed) saveProgress();
+          });
+        });
+
+        const flushProgress = () => saveActiveProgress.forEach(save => save());
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) flushProgress();
+        });
+        window.addEventListener('pagehide', flushProgress);
+      }
 
       const sortControl = document.getElementById('podcast-sort');
       if (sortControl) {

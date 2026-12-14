@@ -2,6 +2,8 @@
 
 Podfix reads TOML configuration files. You can keep everything in one file or split shared and machine-specific settings across multiple files with `include`.
 
+The repository setup uses `config.server.toml` for machine-specific settings on both local and hosted installs. Copy the server example to that filename and update the URL, output directory, media token, and credentials for your setup. The example includes the shared show list. [Server example](./config.server.example.toml) · [Shared show definitions](./config.shared.toml)
+
 ## Standalone Example
 
 ```toml
@@ -278,6 +280,6 @@ The `loudness_target_lufs`, `true_peak_db`, and `loudness_range_target` settings
 ## Recommended Layout
 
 - Commit `config.shared.toml` plus example machine-specific config files.
-- Keep the machine-specific `config.server.toml` untracked. Pass its path with `--config` when running the CLI.
+- Keep the machine-specific `config.server.toml` untracked. Pass its path with `--config` when running the CLI. The scheduled sync script uses this file by default and accepts a different path through `CONFIG_FILE`.
 - Put portable podcast definitions in the shared file.
-- Override only `base_url` and `output_dir` per machine where possible.
+- Set `base_url`, `output_dir`, `media_path_token`, and `[http]` credentials in the machine-specific file.

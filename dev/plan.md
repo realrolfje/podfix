@@ -123,9 +123,9 @@ Default ffmpeg settings:
 
 9. CLI
 - Provide a command line interface such as:
-  - podcast-proxy sync --config config.toml
-  - podcast-proxy rebuild --config config.toml
-  - podcast-proxy serve --config config.toml --port 8080
+  - podcast-proxy sync --config config.server.toml
+  - podcast-proxy rebuild --config config.server.toml
+  - podcast-proxy serve --config config.server.toml --port 8080
 - serve can use Python’s built-in static server for public/ as a convenience.
 
 10. Nice extras if easy
